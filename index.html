@@ -154,7 +154,7 @@ async function publicKey() {
 /* ---- données (enregistrées dans le téléphone) ---- */
 function fresh() {
   return { v: 1, shop: "Ma boutique", owner: "", device: "BB-" + rand(6), installedAt: Date.now(), lastSeen: Date.now(),
-    paidUntil: 0, usedCodes: [], phones: {}, reminded: {}, products: [], sales: [], ledger: [] };
+    paidUntil: 0, usedCodes: [], registered: false, phones: {}, reminded: {}, products: [], sales: [], ledger: [] };
 }
 function load() {
   try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.v === 1) return Object.assign(fresh(), r); } catch (e) {}
@@ -265,6 +265,7 @@ function render() {
   const app = document.getElementById("app");
   const nav = document.getElementById("nav");
   if (!a.ok) { app.innerHTML = lockView(); nav.innerHTML = ""; return; }
+  if (!S.registered && !ui.skipReg) { app.innerHTML = registerView(); nav.innerHTML = ""; return; }
   const views = { home: homeView, sales: salesView, debts: debtsView, stock: stockView, profile: profileView };
   app.innerHTML = views[ui.tab](a);
   const nd = remindList().length;
@@ -343,7 +344,7 @@ function stockView() {
 
 function profileView(a) {
   const status = a.paid ? '<div class="note ok-note">✅ Abonnement actif jusqu\'au ' + new Date(a.until).toLocaleDateString("fr-FR") + " (" + a.days + " jours)</div>" :
-    '<div class="note">🎁 Essai gratuit : ' + a.days + " jour" + (a.days > 1 ? "s" : "") + " restant" + (a.days > 1 ? "s" : "") + "</div>";
+    '<div class="note">🎁 Essai gratuit : ' + a.days + " jour" + (a.days > 1 ? "s" : "") + " restant" + (a.days > 1 ? "s" : "") + " (jusqu'au " + dfr(trialEnd()) + ")</div>";
   return "<h3>Profil</h3>" +
     '<div class="card"><label class="l" style="margin-top:0">Nom de la boutique</label><input id="p_shop" value="' + esc(S.shop) + '">' +
     '<label class="l">Votre prénom</label><input id="p_owner" value="' + esc(S.owner) + '" placeholder="Awa"></div>' +
@@ -360,9 +361,27 @@ function payInfo() {
     '<input id="p_code" placeholder="Code d\'activation" autocapitalize="characters" autocomplete="off"><br><br><button class="btn primary full" data-act="redeem">Activer</button>';
 }
 
+/* ---- inscription : le commerçant t'envoie ses infos sur WhatsApp ---- */
+const dfr = (ts) => new Date(ts).toLocaleDateString("fr-FR");
+function trialEnd() { return S.installedAt + CONFIG.TRIAL_DAYS * DAY; }
+function infoLines() {
+  return "Prénom : " + (S.owner || "-") + "\nBoutique : " + S.shop + "\nCode appareil : " + S.device +
+    "\nInscription : " + dfr(S.installedAt) + "\nFin de l'essai : " + dfr(trialEnd());
+}
+function registerView() {
+  return '<div class="lock-v"><div class="logo">🛍️</div><h2>Bienvenue sur BoutiqueBot</h2>' +
+    '<p style="color:var(--mute)">Vous avez ' + CONFIG.TRIAL_DAYS + " jours d'essai gratuit. Dites-nous qui vous êtes pour commencer.</p></div>" +
+    '<div class="card"><label class="l" style="margin-top:0">Votre prénom</label><input id="r_owner" value="' + esc(S.owner) + '" placeholder="Awa">' +
+    '<label class="l">Nom de la boutique</label><input id="r_shop" value="' + esc(S.shop === "Ma boutique" ? "" : S.shop) + '" placeholder="Boutique Awa">' +
+    '<p><small>Un message WhatsApp va s\'ouvrir. Appuyez sur envoyer pour valider votre inscription.</small></p>' +
+    '<button class="btn primary big" data-act="register">📲 Commencer mon essai gratuit</button></div>' +
+    '<button class="btn ghost full" data-act="skipReg">Plus tard</button>';
+}
+
 function lockView() {
   return '<div class="lock-v"><div class="logo">🔒</div><h2>Votre essai gratuit est terminé</h2>' +
     '<p style="color:var(--mute)">Vos données sont conservées. Abonnez-vous pour continuer à utiliser BoutiqueBot.</p><div class="price">' + esc(CONFIG.PRICE_TEXT) + "</div></div>" +
+    '<button class="btn primary full" data-act="endWa">📲 Prévenir que mon essai est terminé</button><br><br>' +
     '<div class="card">' + payInfo() + '</div><button class="btn ghost full" data-act="export">⬇️ Télécharger ma sauvegarde</button>';
 }
 
@@ -518,7 +537,16 @@ const acts = {
   },
   shareSum() { window.open(waLink("", summaryText()), "_blank"); },
   copy(el) { try { navigator.clipboard.writeText(el.dataset.v); toast("Copié ✅"); } catch (e) { toast("Copie impossible, recopiez le code."); } },
-  paidWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, j'ai payé mon abonnement BoutiqueBot (" + CONFIG.PRICE_TEXT + "). Mon code appareil : " + S.device + " - Boutique : " + S.shop), "_blank"); },
+  paidWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, j'ai payé mon abonnement BoutiqueBot (" + CONFIG.PRICE_TEXT + ").\n" + infoLines()), "_blank"); },
+  endWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, mon essai gratuit BoutiqueBot est terminé. Je veux m'abonner.\n" + infoLines()), "_blank"); },
+  register() {
+    const o = titleCase($("#r_owner").value), s = $("#r_shop").value.trim();
+    if (!o || !s) return toast("Entrez votre prénom et le nom de la boutique.");
+    S.owner = o; S.shop = titleCase(s); S.registered = true; save();
+    window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, je viens de m'inscrire à BoutiqueBot (essai gratuit de " + CONFIG.TRIAL_DAYS + " jours).\n" + infoLines()), "_blank");
+    render();
+  },
+  skipReg() { ui.skipReg = true; render(); },
   async redeem() {
     const r = await redeem($("#p_code").value);
     if (r.err) return toast(r.err);
