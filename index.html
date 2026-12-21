@@ -154,7 +154,22 @@ async function publicKey() {
 /* ---- données (enregistrées dans le téléphone) ---- */
 function fresh() {
   return { v: 1, shop: "Ma boutique", owner: "", device: "BB-" + rand(6), installedAt: Date.now(), lastSeen: Date.now(),
-    paidUntil: 0, usedCodes: [], registered: false, phones: {}, reminded: {}, products: [], sales: [], ledger: [] };
+    paidUntil: 0, usedCodes: [], registered: false, lastBackup: 0, phones: {}, reminded: {}, products: [], sales: [], ledger: [] };
+}
+/* ---- sécurité : on ne fait jamais confiance à un fichier de sauvegarde ---- */
+const isId = (x) => typeof x === "string" && /^[\w-]{1,40}$/.test(x);
+const num = (x) => (typeof x === "number" && isFinite(x) ? x : 0);
+const str = (x, n) => (typeof x === "string" ? x.slice(0, n || 120) : "");
+function cleanBackup(d) {
+  const arr = (a) => (Array.isArray(a) ? a.slice(0, 20000) : []);
+  const out = { shop: str(d.shop) || "Ma boutique", owner: str(d.owner), registered: !!d.registered, installedAt: num(d.installedAt) };
+  out.products = arr(d.products).filter((p) => p && isId(p.id)).map((p) => ({ id: p.id, name: str(p.name), price: num(p.price), stock: num(p.stock), alert: num(p.alert) }));
+  out.sales = arr(d.sales).filter((s) => s && isId(s.id)).map((s) => ({ id: s.id, ts: num(s.ts), client: str(s.client), product: str(s.product), productId: isId(s.productId) ? s.productId : null, qty: num(s.qty), total: num(s.total), paid: num(s.paid), credit: !!s.credit }));
+  out.ledger = arr(d.ledger).filter((e) => e && isId(e.id) && typeof e.client === "string").map((e) => { const o = { id: e.id, ts: num(e.ts), client: str(e.client), amount: num(e.amount) }; if (isId(e.saleId)) o.saleId = e.saleId; if (typeof e.note === "string") o.note = str(e.note); return o; });
+  out.phones = {}; out.reminded = {};
+  if (d.phones && typeof d.phones === "object") Object.keys(d.phones).slice(0, 5000).forEach((k) => { out.phones[str(k)] = String(d.phones[k] || "").replace(/\D/g, "").slice(0, 20); });
+  if (d.reminded && typeof d.reminded === "object") Object.keys(d.reminded).slice(0, 5000).forEach((k) => { out.reminded[str(k)] = num(d.reminded[k]); });
+  return out;
 }
 function load() {
   try { const r = JSON.parse(localStorage.getItem(KEY)); if (r && r.v === 1) return Object.assign(fresh(), r); } catch (e) {}
@@ -277,6 +292,11 @@ function debtRow(x) {
     '</small></div><div class="r"><b>' + fmt(x.amount) + '</b><button class="chip" data-act="remind" data-n="' + esc(x.name) + '">🔔 Rappeler</button></div></div>';
 }
 
+/* rappel de sauvegarde : s'il y a des données et pas de sauvegarde depuis 7 jours */
+function backupDue() {
+  if (!S.sales.length && !S.ledger.length && !S.products.length) return false;
+  return nowMs() - (S.lastBackup || S.installedAt) > 7 * DAY;
+}
 function homeView(a) {
   const d = debts(), tot = sum(d, "amount"), t = dayStats(dayKey(Date.now())), y = dayStats(dayKey(Date.now() - DAY));
   const low = lowStock(), rem = remindList();
@@ -285,6 +305,7 @@ function homeView(a) {
     '<button class="bell" data-act="tab" data-t="debts">🔔' + (rem.length ? "<i>" + rem.length + "</i>" : "") + '</button>' +
     '<div class="avatar">' + esc((S.owner || S.shop || "B")[0].toUpperCase()) + "</div></header>" +
     (a.trial ? '<div class="banner"><span>🎁 Essai gratuit : ' + a.days + " jour" + (a.days > 1 ? "s" : "") + " restant" + (a.days > 1 ? "s" : "") + '</span><button data-act="tab" data-t="profile">S\'abonner</button></div>' : "") +
+    (backupDue() ? '<div class="banner"><span>💾 Pensez à sauvegarder vos données</span><button data-act="tab" data-t="profile">Sauvegarder</button></div>' : "") +
     '<section class="card hello"><h2>Bonjour' + (S.owner ? ", " + esc(S.owner) : "") + ' 👋</h2><p>Voici votre boutique aujourd\'hui.</p></section>' +
     '<button class="btn primary big" data-act="newSale">＋ Enregistrer une vente</button>' +
     '<div class="grid2">' +
@@ -315,7 +336,7 @@ function salesView() {
     }
     const rest = s.total - s.paid;
     html += '<div class="row"><div class="av ' + (rest > 0 ? "red" : "grn") + '">' + (rest > 0 ? "⏳" : "✓") + '</div><div class="grow"><b>' + esc(s.product) + " × " + s.qty + "</b><br><small>" + esc(s.client || "Client de passage") + " • " +
-      new Date(s.ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + '</small></div><div class="r"><b>' + fmt(s.total) + '</b><span class="tag ' + (rest > 0 ? "p-red" : "p-green") + '">' + (rest > 0 ? "Reste " + fmt(rest) : "Payé") + '</span></div><button class="x" data-act="delSale" data-id="' + s.id + '">✕</button></div>';
+      new Date(s.ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + '</small></div><div class="r"><b>' + fmt(s.total) + '</b><span class="tag ' + (rest > 0 ? "p-red" : "p-green") + '">' + (rest > 0 ? "Reste " + fmt(rest) : "Payé") + '</span></div><button class="x" data-act="delSale" data-id="' + esc(s.id) + '">✕</button></div>';
   });
   return html + "</div>";
 }
@@ -336,9 +357,9 @@ function stockView() {
   if (!S.products.length) return html + '<div class="card empty"><b>📦</b>Ajoutez vos produits pour suivre le stock et gagner du temps à chaque vente.<br><br><button class="btn primary" data-act="prodSheet" data-id="">＋ Ajouter un produit</button></div>';
   return html + '<div class="card">' + S.products.slice().sort((a, b) => a.stock - b.stock).map((p) => {
     const low = p.stock <= (p.alert == null ? 5 : p.alert);
-    return '<div class="row"><div class="av ' + (low ? "amb" : "grn") + '">📦</div><div class="grow" data-act="prodSheet" data-id="' + p.id + '"><b>' + esc(p.name) + "</b><br><small>" + fmt(p.price) + (low ? ' • <span style="color:var(--amber);font-weight:600">Stock bas</span>' : "") +
-      '</small></div><div class="stepper" style="gap:6px"><button data-act="stk" data-id="' + p.id + '" data-d="-1" style="width:36px;height:36px;font-size:18px">−</button><b style="min-width:28px;text-align:center">' + p.stock +
-      '</b><button data-act="stk" data-id="' + p.id + '" data-d="1" style="width:36px;height:36px;font-size:18px">+</button></div></div>';
+    return '<div class="row"><div class="av ' + (low ? "amb" : "grn") + '">📦</div><div class="grow" data-act="prodSheet" data-id="' + esc(p.id) + '"><b>' + esc(p.name) + "</b><br><small>" + fmt(p.price) + (low ? ' • <span style="color:var(--amber);font-weight:600">Stock bas</span>' : "") +
+      '</small></div><div class="stepper" style="gap:6px"><button data-act="stk" data-id="' + esc(p.id) + '" data-d="-1" style="width:36px;height:36px;font-size:18px">−</button><b style="min-width:28px;text-align:center">' + esc(p.stock) +
+      '</b><button data-act="stk" data-id="' + esc(p.id) + '" data-d="1" style="width:36px;height:36px;font-size:18px">+</button></div></div>';
   }).join("") + "</div>";
 }
 
@@ -408,7 +429,7 @@ function saleSheet() {
   openSheet('<div class="sh"><button class="lnk gray" data-act="close">‹</button><b>Enregistrer une vente</b><button class="lnk" data-act="saveSale">Valider</button></div>' +
     '<div id="saleForm">' +
     '<label class="l" style="margin-top:0">Client <small>(obligatoire si à crédit)</small></label><input id="sf_client" list="cl" placeholder="Nom du client" autocomplete="off"><datalist id="cl">' + uniq.map((n) => '<option value="' + esc(n) + '">').join("") + "</datalist>" +
-    '<label class="l">Produit</label><select id="sf_prod"><option value="">Autre produit…</option>' + S.products.map((p) => '<option value="' + p.id + '">' + esc(p.name) + " — " + fmt(p.price) + "</option>").join("") + "</select>" +
+    '<label class="l">Produit</label><select id="sf_prod"><option value="">Autre produit…</option>' + S.products.map((p) => '<option value="' + esc(p.id) + '">' + esc(p.name) + " — " + fmt(p.price) + "</option>").join("") + "</select>" +
     '<input id="sf_name" placeholder="Nom du produit (ex. Robe)" style="margin-top:8px">' +
     '<label class="l">Quantité</label><div class="stepper"><button data-act="qty" data-d="-1">−</button><input id="sf_qty" type="number" inputmode="numeric" value="1" min="1"><button data-act="qty" data-d="1">+</button></div>' +
     '<label class="l">Prix total (FCFA)</label><input id="sf_total" type="number" inputmode="numeric" placeholder="0">' +
@@ -557,6 +578,7 @@ const acts = {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "boutiquebot-sauvegarde-" + dayKey(Date.now()) + ".json";
     document.body.appendChild(a); a.click(); a.remove();
+    S.lastBackup = Date.now(); save(); render(); toast("Sauvegarde téléchargée ✅");
   },
   import() { document.getElementById("importFile").click(); }
 };
@@ -577,8 +599,10 @@ document.addEventListener("change", (e) => {
       try {
         const d = JSON.parse(fr.result);
         if (!d || d.v !== 1) throw new Error("format");
-        const keep = { device: S.device, installedAt: Math.min(S.installedAt, d.installedAt || S.installedAt), paidUntil: Math.max(S.paidUntil, d.paidUntil || 0), usedCodes: S.usedCodes.concat(d.usedCodes || []) };
-        S = Object.assign(fresh(), d, keep); save(); render(); toast("Sauvegarde restaurée ✅");
+        /* abonnement, codes et appareil ne viennent JAMAIS du fichier : seuls les codes signés peuvent activer */
+        const c = cleanBackup(d);
+        const keep = { device: S.device, installedAt: c.installedAt > 0 ? Math.min(S.installedAt, c.installedAt) : S.installedAt, paidUntil: S.paidUntil, usedCodes: S.usedCodes, lastSeen: S.lastSeen, lastBackup: S.lastBackup };
+        S = Object.assign(fresh(), c, keep); save(); render(); toast("Données restaurées ✅ Si l'abonnement a disparu, renvoyez votre code appareil sur WhatsApp.");
       } catch (err) { toast("Ce fichier n'est pas une sauvegarde valide."); }
     };
     fr.readAsText(e.target.files[0]); e.target.value = "";
@@ -587,6 +611,8 @@ document.addEventListener("change", (e) => {
 
 save();
 render();
+/* demande au navigateur de ne pas effacer les données de l'appli */
+try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 if (typeof location !== "undefined" && location.hash.indexOf("#activer=") === 0) {
   const lien = decodeURIComponent(location.hash.slice(9));
   try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
