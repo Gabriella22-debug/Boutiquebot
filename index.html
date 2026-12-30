@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#F4524D">
-<title>BoutiqueBot</title>
+<title>Bindal</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bindal">
 <style>
 :root{--coral:#F4524D;--coral-d:#e0443f;--coral-l:#fde8e6;--bg:#FFF6F0;--card:#fff;--ink:#1d1b1a;--mute:#7a716c;--line:#f0e4dc;--green:#1f9d6b;--green-l:#e0f5ec;--amber:#b7791f;--amber-l:#fdf0d5;--shadow:0 4px 18px rgba(120,70,40,.09)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -418,7 +422,7 @@ function infoLines() {
     "\nInscription : " + dfr(S.installedAt) + "\nFin de l'essai : " + dfr(trialEnd());
 }
 function registerView() {
-  return '<div class="lock-v"><div class="logo">🛍️</div><h2>Bienvenue sur BoutiqueBot</h2>' +
+  return '<div class="lock-v"><div class="logo">🛍️</div><h2>Bienvenue sur Bindal</h2><p><em>Écris aujourd\'hui, avance demain.</em></p>' +
     '<p style="color:var(--mute)">Vous avez ' + CONFIG.TRIAL_DAYS + " jours d'essai gratuit. Dites-nous qui vous êtes pour commencer.</p></div>" +
     '<div class="card"><label class="l" style="margin-top:0">Votre prénom</label><input id="r_owner" value="' + esc(S.owner) + '" placeholder="Awa">' +
     '<label class="l">Nom de la boutique</label><input id="r_shop" value="' + esc(S.shop === "Ma boutique" ? "" : S.shop) + '" placeholder="Boutique Awa">' +
@@ -429,7 +433,7 @@ function registerView() {
 
 function lockView() {
   return '<div class="lock-v"><div class="logo">🔒</div><h2>Votre essai gratuit est terminé</h2>' +
-    '<p style="color:var(--mute)">Vos données sont conservées. Abonnez-vous pour continuer à utiliser BoutiqueBot.</p><div class="price">' + esc(CONFIG.PRICE_TEXT) + "</div></div>" +
+    '<p style="color:var(--mute)">Vos données sont conservées. Abonnez-vous pour continuer à utiliser Bindal.</p><div class="price">' + esc(CONFIG.PRICE_TEXT) + "</div></div>" +
     '<button class="btn primary full" data-act="endWa">📲 Prévenir que mon essai est terminé</button><br><br>' +
     '<div class="card">' + payInfo() + '</div><button class="btn ghost full" data-act="export">⬇️ Télécharger ma sauvegarde</button>';
 }
@@ -631,13 +635,13 @@ const acts = {
   },
   shareSum() { window.open(waLink("", summaryText()), "_blank"); },
   copy(el) { try { navigator.clipboard.writeText(el.dataset.v); toast("Copié ✅"); } catch (e) { toast("Copie impossible, recopiez le code."); } },
-  paidWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, j'ai payé mon abonnement BoutiqueBot (" + CONFIG.PRICE_TEXT + ").\n" + infoLines()), "_blank"); },
-  endWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, mon essai gratuit BoutiqueBot est terminé. Je veux m'abonner.\n" + infoLines()), "_blank"); },
+  paidWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, j'ai payé mon abonnement Bindal (" + CONFIG.PRICE_TEXT + ").\n" + infoLines()), "_blank"); },
+  endWa() { window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, mon essai gratuit Bindal est terminé. Je veux m'abonner.\n" + infoLines()), "_blank"); },
   register() {
     const o = titleCase($("#r_owner").value), s = $("#r_shop").value.trim();
     if (!o || !s) return toast("Entrez votre prénom et le nom de la boutique.");
     S.owner = o; S.shop = titleCase(s); S.registered = true; save();
-    window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, je viens de m'inscrire à BoutiqueBot (essai gratuit de " + CONFIG.TRIAL_DAYS + " jours).\n" + infoLines()), "_blank");
+    window.open(waLink(CONFIG.CONTACT_WA, "Bonjour, je viens de m'inscrire à Bindal (essai gratuit de " + CONFIG.TRIAL_DAYS + " jours).\n" + infoLines()), "_blank");
     render();
   },
   skipReg() { ui.skipReg = true; render(); },
@@ -692,5 +696,6 @@ if (typeof location !== "undefined" && location.hash.indexOf("#activer=") === 0)
   redeem(lien).then((r) => { render(); toast(r.err || "Abonnement activé : " + r.months + " mois ✅"); });
 }
 </script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});</script>
 </body>
 </html>
