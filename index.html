@@ -330,7 +330,7 @@ function homeView(a) {
   const d = debts(), tot = sum(d, "amount"), t = dayStats(dayKey(Date.now())), y = dayStats(dayKey(Date.now() - DAY));
   const low = lowStock(), rem = remindList();
   const pct = y.total > 0 ? Math.round(((t.total - y.total) / y.total) * 100) : null;
-  return '<header class="top"><div class="logo">🛍️</div><div class="grow"><b>Espace Marchand</b><small>' + esc(S.shop) + '</small></div>' +
+  return '<header class="top"><div class="logo">🛍️</div><div class="grow"><b>Bindal</b><small>' + esc(S.shop) + '</small></div>' +
     '<button class="bell" data-act="tab" data-t="debts">🔔' + (rem.length ? "<i>" + rem.length + "</i>" : "") + '</button>' +
     '<div class="avatar">' + esc((S.owner || S.shop || "B")[0].toUpperCase()) + "</div></header>" +
     (a.trial ? '<div class="banner"><span>🎁 Essai gratuit : ' + a.days + " jour" + (a.days > 1 ? "s" : "") + " restant" + (a.days > 1 ? "s" : "") + '</span><button data-act="tab" data-t="profile">S\'abonner</button></div>' : "") +
